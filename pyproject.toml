@@ -1,0 +1,9 @@
+[project]
+name = "kalman-pairs"
+version = "1.0.0"
+description = "Pairs trading: replacing a fixed hedge ratio with a Kalman filter, tested out of sample."
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

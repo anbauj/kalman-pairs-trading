@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kalman-Filter Hedge Ratios for Pairs Trading</title>
+<meta name="description" content="Replacing a fixed hedge ratio with a Kalman filter in a pairs-trading strategy, tested out of sample with costs, across seven pairs.">
+<meta property="og:title" content="Kalman-Filter Hedge Ratios for Pairs Trading">
+<meta property="og:description" content="Fixed vs rolling vs Kalman hedge ratios — a controlled, out-of-sample study with transaction costs.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --surface-0: #f7f7f5;
+  --surface-1: #ffffff;
+  --surface-2: #f0f0ee;
+  --border: #e2e2df;
+  --grid: #ececea;
+  --text-primary: #191919;
+  --text-secondary: #666666;
+  --accent: #1b64be;
+  --series-kalman: #257de0;
+  --series-static: #f47230;
+  --series-rolling: #00b894;
+  --truth: #191919;
+  --good: #0a7d24;
+  --bad: #c22b2c;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --surface-0: #121212; --surface-1: #191919; --surface-2: #232323;
+    --border: #2f2f2f; --grid: #2a2a2a;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
+    --series-kalman: #338ced; --series-static: #e76624; --series-rolling: #00a888;
+    --truth: #efefef; --good: #3fbf5a; --bad: #eb6263;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface-0: #121212; --surface-1: #191919; --surface-2: #232323;
+  --border: #2f2f2f; --grid: #2a2a2a;
+  --text-primary: #efefef; --text-secondary: #9c9c9c; --accent: #6aabf1;
+  --series-kalman: #338ced; --series-static: #e76624; --series-rolling: #00a888;
+  --truth: #efefef; --good: #3fbf5a; --bad: #eb6263;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0; background: var(--surface-0); color: var(--text-primary);
+  font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+.wrap { max-width: 1040px; margin: 0 auto; padding: 0 20px; }
+header { padding: 56px 0 28px; }
+.eyebrow { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary); margin: 0 0 10px; }
+h1 { font-size: clamp(28px, 4.2vw, 42px); line-height: 1.15; margin: 0 0 14px; letter-spacing: -.01em; }
+.lede { font-size: 18px; color: var(--text-secondary); max-width: 760px; margin: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; align-items: center; }
+.pill { font-size: 13px; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; color: var(--text-secondary); background: var(--surface-1); }
+.btn { font: inherit; font-size: 13px; padding: 5px 12px; border-radius: 999px; border: 1px solid var(--border);
+  background: var(--surface-1); color: var(--text-primary); cursor: pointer; text-decoration: none; }
+.btn:hover { border-color: var(--text-secondary); }
+section { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 28px; margin: 0 0 22px; }
+h2 { font-size: 22px; margin: 0 0 6px; letter-spacing: -.005em; }
+h3 { font-size: 16px; margin: 22px 0 6px; }
+p { margin: 0 0 12px; }
+.sub { color: var(--text-secondary); margin-bottom: 16px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 4px 0 18px; }
+.tile { border: 1px solid var(--border); border-radius: 12px; padding: 16px 18px; background: var(--surface-1); }
+.tile .k { font-size: 13px; color: var(--text-secondary); display: flex; align-items: center; gap: 8px; }
+.tile .v { font-size: 34px; font-weight: 650; letter-spacing: -.02em; margin: 4px 0 2px; font-variant-numeric: tabular-nums; }
+.tile .d { font-size: 13px; color: var(--text-secondary); }
+.sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; flex: none; }
+.chart { width: 100%; height: 380px; }
+.chart.tall { height: 420px; }
+.caption { font-size: 13px; color: var(--text-secondary); margin-top: 6px; }
+.takeaway { border-left: 3px solid var(--accent); padding: 4px 0 4px 14px; margin: 4px 0 16px; }
+table { border-collapse: collapse; width: 100%; font-size: 14px; font-variant-numeric: tabular-nums; }
+th, td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: right; white-space: nowrap; }
+th:first-child, td:first-child { text-align: left; }
+thead th { color: var(--text-secondary); font-weight: 600; font-size: 13px; }
+.th-m { display: inline-flex; align-items: center; gap: 6px; }
+.tablewrap { overflow-x: auto; margin-top: 8px; }
+.best { font-weight: 700; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
+.grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+.chart.mini { height: 220px; }
+@media (max-width: 760px) { .grid2, .grid3 { grid-template-columns: 1fr; } section { padding: 20px; } .chart { height: 320px; } }
+details { margin-top: 10px; }
+summary { cursor: pointer; color: var(--text-secondary); font-size: 14px; }
+code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .9em; background: var(--surface-2); padding: 1px 5px; border-radius: 5px; }
+ul { padding-left: 20px; margin: 0 0 12px; } li { margin: 4px 0; }
+.math { overflow-x: auto; }
+footer { color: var(--text-secondary); font-size: 13px; padding: 10px 0 48px; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <p class="eyebrow">Quant research · Statistical arbitrage</p>
+  <h1>Replacing a fixed hedge ratio with a Kalman filter</h1>
+  <p class="lede">A pairs trade is only as good as its hedge ratio. This study swaps the textbook <em>fixed</em> OLS hedge for a
+    <em>Kalman-filtered, time-varying</em> one and tests it the honest way: out of sample, after costs, against a rolling-window baseline, across seven pairs.</p>
+  <div class="meta" id="meta"></div>
+</header>
+
+<section>
+  <h2>Headline result</h2>
+  <p class="sub" id="headline-sub"></p>
+  <div class="tiles" id="tiles"></div>
+  <p class="takeaway" id="takeaway"></p>
+</section>
+
+<section>
+  <h2>1 · The problem: hedge ratios drift</h2>
+  <p class="sub" id="drift-sub"></p>
+  <div id="chart-beta" class="chart" role="img" aria-label="Hedge ratio over time for the three methods"></div>
+  <p class="caption">Shaded: training window (all parameters fitted here). Unshaded: out-of-sample test. Hover for values.</p>
+</section>
+
+<section>
+  <h2>2 · Out-of-sample performance</h2>
+  <p class="sub">Growth of $1 of gross capital, net of costs. All three methods use the identical signal and rules; only the hedge ratio differs.</p>
+  <div id="chart-equity" class="chart tall" role="img" aria-label="Out-of-sample equity curves"></div>
+  <h3>Is it one lucky event?</h3>
+  <p id="stress-text"></p>
+  <h3>Drawdown</h3>
+  <div class="grid3">
+    <div id="chart-dd-0" class="chart mini" role="img" aria-label="Drawdown, Static OLS"></div>
+    <div id="chart-dd-1" class="chart mini" role="img" aria-label="Drawdown, Rolling OLS"></div>
+    <div id="chart-dd-2" class="chart mini" role="img" aria-label="Drawdown, Kalman"></div>
+  </div>
+  <h3>Statistics (test period)</h3>
+  <div class="tablewrap"><table id="tbl-metrics"></table></div>
+  <details><summary>Training-period statistics (for comparison — not used to pick a winner)</summary>
+    <div class="tablewrap"><table id="tbl-train"></table></div></details>
+</section>
+
+<section>
+  <h2>3 · What the Kalman signal looks like</h2>
+  <p class="sub" id="z-sub"></p>
+  <div id="chart-z" class="chart" role="img" aria-label="Kalman-hedged spread z-score with entry and exit bands"></div>
+</section>
+
+<section>
+  <h2>4 · Does it generalise? Seven pairs</h2>
+  <p class="sub">Same protocol, untouched, on six more classic pairs. A single good pair proves little; this is the real test.</p>
+  <div id="chart-rob" class="chart tall" role="img" aria-label="Out-of-sample Sharpe ratio by pair and method"></div>
+  <p class="takeaway" id="rob-take"></p>
+  <div class="tablewrap"><table id="tbl-rob"></table></div>
+  <p class="caption">EG p: Engle–Granger cointegration test on the training window (low = cointegrated). ADF p (test): stationarity of the <em>fixed-hedge</em> spread out of sample — high means the training relationship broke.</p>
+</section>
+
+<section>
+  <div class="grid2">
+    <div>
+      <h2>5 · Cost sensitivity</h2>
+      <p class="sub" id="cost-sub"></p>
+      <div id="chart-cost" class="chart" role="img" aria-label="Sharpe ratio versus trading cost"></div>
+    </div>
+    <div>
+      <h2>6 · Known-truth check</h2>
+      <p class="sub" id="syn-sub"></p>
+      <div id="chart-syn" class="chart" role="img" aria-label="Synthetic data: true hedge ratio versus estimates"></div>
+      <p class="caption">Shaded: training. Y-axis clipped — the rolling-OLS estimate swings far outside it.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <h2>Method</h2>
+  <h3>State-space model</h3>
+  <p>The hedge ratio and intercept are hidden states that follow random walks; each day's log-price is a noisy observation of them.</p>
+  <div class="math">$$\log y_t = \beta_t \log x_t + \alpha_t + v_t,\qquad v_t\sim\mathcal N(0,V_e)$$
+  $$\begin{bmatrix}\beta_t\\ \alpha_t\end{bmatrix}=\begin{bmatrix}\beta_{t-1}\\ \alpha_{t-1}\end{bmatrix}+w_t,\qquad w_t\sim\mathcal N\!\left(0,\tfrac{\delta}{1-\delta}I\right)$$</div>
+  <p>Each day the filter <strong>predicts</strong> \(y_t\) from yesterday's estimate, measures the surprise \(e_t\), and <strong>updates</strong> \(\beta,\alpha\) by the Kalman gain — a precision-weighted blend of old belief and new evidence. \(\delta\) sets how fast \(\beta\) may move; \(\delta\to 0\) recovers ordinary least squares.</p>
+  <p id="params-text"></p>
+  <h3>Signal (identical for every method)</h3>
+  <p>At the close of day \(t\) we z-score <em>today's</em> hedged portfolio \(P_s = \log y_s - \beta_t \log x_s\) against its own trailing \(L\)-day history:</p>
+  <div class="math">$$z_t=\frac{P_t-\overline{P}_{t-L+1:t}}{\operatorname{sd}(P)_{t-L+1:t}},\qquad L=\text{training half-life of the spread}$$</div>
+  <p>Short the spread when \(z_t>2\), long when \(z_t<-2\), exit inside \(\pm0.5\). Positions are sized to $1 gross (\(w_y=\pm\frac{1}{1+|\beta|}\), \(w_x=\mp\frac{\beta}{1+|\beta|}\)), decided at the close of \(t\) and earn the returns of \(t{+}1\). Every change in weights — including daily hedge adjustments — pays the one-way cost.</p>
+  <h3>Protocol — no look-ahead</h3>
+  <ul>
+    <li>Train/test split by date. The fixed β, the rolling window, the signal lookback and the Kalman parameters are all chosen from training data only.</li>
+    <li>Kalman parameters are fitted by <strong>maximum likelihood</strong> (a statistical criterion), whereas the rolling window is picked by <strong>training Sharpe</strong> — a deliberate advantage for the baseline.</li>
+    <li>Unit tests assert causality: perturbing future prices never changes past estimates, signals, or fitted parameters.</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Lessons &amp; limitations</h2>
+  <ul id="lessons"></ul>
+  <ul>
+    <li><strong>Selection bias.</strong> The pairs are well-known textbook pairs, chosen with hindsight. A production system would select pairs systematically (e.g. by sector and rolling cointegration tests) without peeking.</li>
+    <li><strong>Execution.</strong> Fills at the close with a flat bp cost; no borrow fees for the short leg, no market impact, no intraday stops.</li>
+    <li><strong>Single split.</strong> One train/test split; a walk-forward re-fit of the Kalman parameters would be a natural extension.</li>
+    <li><strong>Not investment advice.</strong> Educational research only.</li>
+  </ul>
+</section>
+
+<footer id="footer"></footer>
+</div>
+
+<script>
+const DATA = /*__DATA__*/null;
+const M = ["Static OLS", "Rolling OLS", "Kalman"];
+const VAR = {"Static OLS": "--series-static", "Rolling OLS": "--series-rolling", "Kalman": "--series-kalman"};
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const col = m => css(VAR[m]);
+const D = DATA.diagnostics, C = DATA.config, MET = DATA.metrics;
+const f2 = v => v == null ? "–" : v.toFixed(2);
+const pct = (v, d = 1) => v == null ? "–" : (v * 100).toFixed(d) + "%";
+const int = v => v == null ? "–" : Math.round(v).toLocaleString();
+const sci = v => { const [m, e] = v.toExponential(2).split("e"); return `${m}\\times 10^{${parseInt(e, 10)}}`; };
+const sw = m => `<span class="sw" style="background:var(${VAR[m]})"></span>`;
+const label = m => m === "Rolling OLS" ? `Rolling OLS (${D.rolling_window}d)` : m;
+const pairY = C.y, pairX = C.x;
+
+// ---------- text ----------
+function fillText() {
+  document.getElementById("meta").innerHTML = [
+    `Pair: <strong>${pairY} / ${pairX}</strong>`,
+    `Train ${D.train_start.slice(0,4)}–${C.train_end.slice(0,4)}`,
+    `Test ${D.test_start.slice(0,7)} → ${D.test_end.slice(0,7)}`,
+    `Costs ${C.cost_bps} bp one-way`,
+  ].map(t => `<span class="pill">${t}</span>`).join("") +
+    (DATA.repo_url ? ` <a class="btn" href="${DATA.repo_url}">View code on GitHub</a>` : "") +
+    ` <button class="btn" id="theme-btn" type="button">Toggle theme</button>`;
+
+  const best = M.reduce((a, b) => (MET[b].Sharpe ?? -9) > (MET[a].Sharpe ?? -9) ? b : a);
+  document.getElementById("headline-sub").textContent =
+    `${pairY} / ${pairX}, out-of-sample ${D.test_start} to ${D.test_end}, net of costs. Sharpe ratio (annualised, rf = 0).`;
+  document.getElementById("tiles").innerHTML = M.map(m => `
+    <div class="tile"><div class="k">${sw(m)}${label(m)}</div>
+      <div class="v">${f2(MET[m].Sharpe)}</div>
+      <div class="d">CAGR ${pct(MET[m].CAGR)} · Max DD ${pct(MET[m].MaxDD)} · ${int(MET[m].Trades)} trades</div></div>`).join("");
+  const k = MET["Kalman"], s = MET["Static OLS"], X = DATA.ex_stress || {};
+  const exTxt = X.Kalman ? ` Part of the edge comes from one episode (Feb–Apr 2020): without it, Sharpe is ${M.map(m => `${m.split(" ")[0]} ${f2(X[m].Sharpe)}`).join(", ")}.` : "";
+  document.getElementById("takeaway").innerHTML = (best === "Kalman"
+    ? `On the headline pair the Kalman hedge delivered the best risk-adjusted return: Sharpe <strong>${f2(k.Sharpe)}</strong> vs <strong>${f2(s.Sharpe)}</strong> for the fixed hedge, with a shallower worst drawdown (${pct(k.MaxDD)} vs ${pct(s.MaxDD)}).`
+    : `On the headline pair, <strong>${label(best)}</strong> had the best Sharpe (${f2(MET[best].Sharpe)}); Kalman scored ${f2(k.Sharpe)}.`)
+    + exTxt + ` Across seven pairs (section 4) the advantage is much smaller.`;
+  if (X.Kalman) {
+    document.getElementById("stress-text").innerHTML =
+      `The Kalman curve's biggest step is the COVID crash, when the two markets dislocated and snapped back: it earned ${pct(X.Kalman.window_return)} between ${C.stress_window[0]} and ${C.stress_window[1]} (fixed hedge: ${pct(X["Static OLS"].window_return)}, rolling: ${pct(X["Rolling OLS"].window_return)}). ` +
+      `Dropping that window and re-measuring gives Sharpe ${M.map(m => `${label(m)} <strong>${f2(X[m].Sharpe)}</strong>`).join(", ")}. ` +
+      (M.every(m => m === "Kalman" || (X.Kalman.Sharpe ?? -9) > (X[m].Sharpe ?? -9))
+        ? `Kalman still leads, but by less — a dislocation is exactly when an adaptive hedge should help, yet one event should not carry a conclusion.`
+        : `Without that episode Kalman no longer leads — the headline result leans on a single event.`);
+  }
+
+  document.getElementById("drift-sub").innerHTML =
+    `A fixed hedge assumes the relationship estimated in training holds forever. For ${pairY}/${pairX} it did not: the fixed-hedge spread passed a stationarity test in training (ADF p = ${f2(D.static_spread_adf_train_p)}) but failed out of sample (p = ${f2(D.static_spread_adf_test_p)}). The Kalman β adapts continuously; the rolling β adapts in jumps and with noise.`;
+  document.getElementById("z-sub").innerHTML =
+    `Out-of-sample z-score of the Kalman-hedged spread (lookback ${D.signal_lookback} days = training half-life). Enter beyond ±${C.entry}, exit inside ±${C.exit}. Average holding period ${int(MET.Kalman.AvgHoldDays)} days.`;
+  document.getElementById("params-text").innerHTML =
+    `Fitted on ${pairY}/${pairX} training data: \\(\\delta = ${sci(D.kalman_delta)}\\), \\(V_e = ${sci(D.kalman_obs_var)}\\).`;
+
+  const c = DATA.costs, last = c.bps.length - 1;
+  document.getElementById("cost-sub").innerHTML =
+    `Test-period Sharpe as one-way costs rise from ${c.bps[0]} to ${c.bps[last]} bp. Turnover per year: ` +
+    M.map(m => `${label(m)} ${MET[m].TurnoverPerYr.toFixed(1)}×`).join(", ") + ".";
+  const r = DATA.synthetic.rmse;
+  document.getElementById("syn-sub").innerHTML =
+    `Simulated pair whose true β drifts and jumps (dashed). Test-period tracking error (RMSE): ` +
+    M.map(m => `${label(m).replace(" (120d)","")} <strong>${r[m].toFixed(3)}</strong>`).join(", ") + ".";
+
+  // robustness takeaway
+  const rob = DATA.robustness;
+  const mean = m => rob.reduce((a, row) => a + (row[`Sharpe|${m}`] ?? 0), 0) / rob.length;
+  const wins = m => rob.filter(row => M.every(o => (row[`Sharpe|${m}`] ?? -9) >= (row[`Sharpe|${o}`] ?? -9))).length;
+  document.getElementById("rob-take").innerHTML =
+    `Average out-of-sample Sharpe across ${rob.length} pairs — ` +
+    M.map(m => `${m}: <strong>${f2(mean(m))}</strong> (best on ${wins(m)})`).join(" · ") +
+    `. An adaptive hedge helps when the relationship drifts, but no hedge-ratio method rescues a pair that is not cointegrated.`;
+
+  const ab = DATA.ablation["Kalman (innovation z)"], rb = DATA.rebalance;
+  document.getElementById("lessons").innerHTML = `
+    <li><strong>The textbook Kalman signal is a trap.</strong> Trading the filter's own forecast error \\(e_t/\\sqrt{Q_t}\\) (as in many tutorials) gives Sharpe ${f2(ab.Sharpe)} here — but with an average hold of ${ab.AvgHoldDays ? ab.AvgHoldDays.toFixed(1) : "–"} days and ${int(ab.Trades)} trades, it is trading one-day noise: the random-walk intercept absorbs the spread itself. Keeping the filter for β only and z-scoring the hedged portfolio fixes this.</li>
+    <li><strong>Max-likelihood ≠ max-Sharpe.</strong> The filter's parameters are fitted to forecast prices well, not to trade well. That is deliberate: it keeps the test honest.</li>
+    <li><strong>Daily hedge rebalancing is cheap here.</strong> Freezing β at trade entry gives Sharpe ${f2(rb.entry.Sharpe)} vs ${f2(rb.daily.Sharpe)} with daily updates — the filter's β moves slowly enough that adjustment costs are small.</li>
+    <li><strong>Cointegration is the binding constraint.</strong> On weakly cointegrated pairs every method struggles; the hedge ratio is a second-order improvement on pair selection.</li>`;
+
+  document.getElementById("footer").innerHTML =
+    `Generated ${DATA.generated} · Data: Yahoo Finance adjusted closes · Built with Python (NumPy, pandas, SciPy, statsmodels) and Plotly` +
+    (DATA.repo_url ? ` · <a href="${DATA.repo_url}">Source</a>` : "");
+}
+
+// ---------- tables ----------
+function metricsTable(id, met) {
+  const rows = [
+    ["Sharpe (net)", "Sharpe", f2, true], ["Sharpe (gross)", "GrossSharpe", f2, true],
+    ["Sortino", "Sortino", f2, true], ["CAGR", "CAGR", v => pct(v, 2), true],
+    ["Volatility", "Vol", v => pct(v, 1), null], ["Max drawdown", "MaxDD", v => pct(v, 1), true],
+    ["Calmar", "Calmar", f2, true], ["Trades", "Trades", int, null],
+    ["Avg holding (days)", "AvgHoldDays", v => v == null ? "–" : v.toFixed(0), null],
+    ["Time in market", "Exposure", v => pct(v, 0), null],
+    ["Turnover / yr", "TurnoverPerYr", v => v == null ? "–" : v.toFixed(1) + "×", null],
+    ["Cost drag / yr", "CostDrag", v => pct(v, 2), null],
+  ];
+  if (!met[M[0]].GrossSharpe && met[M[0]].GrossSharpe !== 0) rows.splice(1, 1);
+  let h = `<thead><tr><th>Metric</th>${M.map(m => `<th><span class="th-m">${sw(m)}${label(m)}</span></th>`).join("")}</tr></thead><tbody>`;
+  for (const [name, key, fmt, higher] of rows) {
+    const vals = M.map(m => met[m][key]);
+    const ok = vals.filter(v => v != null);
+    const bestV = higher ? Math.max(...ok) : null;
+    h += `<tr><td>${name}</td>${vals.map(v => `<td class="${higher && v === bestV && ok.length > 1 ? "best" : ""}">${fmt(v)}</td>`).join("")}</tr>`;
+  }
+  document.getElementById(id).innerHTML = h + "</tbody>";
+}
+
+function robTable() {
+  let h = `<thead><tr><th>Pair</th><th>EG p</th><th>ADF p (test)</th>${M.map(m => `<th><span class="th-m">${sw(m)}${m} Sharpe</span></th>`).join("")}${M.map(m => `<th>${m.split(" ")[0]} MaxDD</th>`).join("")}</tr></thead><tbody>`;
+  for (const r of DATA.robustness) {
+    const s = M.map(m => r[`Sharpe|${m}`]);
+    const b = Math.max(...s.filter(v => v != null));
+    h += `<tr><td>${r.pair}</td><td>${f2(r.eg_pvalue)}</td><td>${f2(r.adf_test_p)}</td>` +
+      s.map(v => `<td class="${v === b ? "best" : ""}">${f2(v)}</td>`).join("") +
+      M.map(m => `<td>${pct(r[`MaxDD|${m}`], 0)}</td>`).join("") + "</tr>";
+  }
+  document.getElementById("tbl-rob").innerHTML = h + "</tbody>";
+}
+
+// ---------- charts ----------
+const CFG = {displayModeBar: false, responsive: true};
+function baseLayout(extra = {}) {
+  const t = css("--text-secondary"), g = css("--grid");
+  const axis = {gridcolor: g, zerolinecolor: css("--border"), linecolor: css("--border"), tickfont: {color: t, size: 12},
+                title: {font: {color: t, size: 12}}, showspikes: false};
+  return Object.assign({
+    paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "rgba(0,0,0,0)",
+    font: {family: "system-ui, -apple-system, Segoe UI, Roboto, sans-serif", color: css("--text-primary"), size: 13},
+    margin: {l: 56, r: 24, t: 36, b: 40},
+    legend: {orientation: "h", x: 0, y: 1.12, font: {color: css("--text-primary")}},
+    hoverlabel: {bgcolor: css("--surface-1"), bordercolor: css("--border"), font: {color: css("--text-primary")}},
+    xaxis: Object.assign({}, axis), yaxis: Object.assign({}, axis),
+  }, extra);
+}
+const line = (x, y, m, extra = {}) => Object.assign({x, y, name: label(m), type: "scatter", mode: "lines",
+  line: {color: col(m), width: 2}, hovertemplate: "%{y:.3f}"}, extra);
+const xSpikes = {showspikes: true, spikemode: "across", spikethickness: 1, spikedash: "solid", spikecolor: () => css("--text-secondary")};
+function withSpikes(layout) {
+  layout.xaxis = Object.assign(layout.xaxis, {showspikes: true, spikemode: "across", spikethickness: 1,
+    spikedash: "solid", spikecolor: css("--text-secondary"), spikesnap: "cursor"});
+  layout.hovermode = "x unified";
+  return layout;
+}
+function endLabels(dates, series, fmt) {
+  // direct labels at line ends; nudge apart when they would collide
+  const ends = M.map(m => ({m, y: series[m][series[m].length - 1]})).sort((a, b) => a.y - b.y);
+  const all = M.flatMap(m => series[m]).filter(v => v != null);
+  const gap = (Math.max(...all) - Math.min(...all)) * 0.07;
+  for (let i = 1; i < ends.length; i++) if (ends[i].y - ends[i - 1].y < gap) ends[i].yl = (ends[i - 1].yl ?? ends[i - 1].y) + gap;
+  return ends.map(e => ({x: dates[dates.length - 1], y: e.yl ?? e.y, xanchor: "left", yanchor: "middle", showarrow: false,
+    text: `${e.m.split(" ")[0]} ${fmt(e.y)}`, font: {size: 12, color: css("--text-primary")}, xshift: 6}));
+}
+
+function drawAll() {
+  // 1. hedge ratio
+  const b = DATA.beta;
+  const L1 = withSpikes(baseLayout({yaxis: Object.assign(baseLayout().yaxis, {title: {text: "Hedge ratio β", font: {color: css("--text-secondary"), size: 12}}})}));
+  L1.shapes = [{type: "rect", xref: "x", yref: "paper", x0: b.dates[0], x1: D.test_start, y0: 0, y1: 1, fillcolor: css("--surface-2"), line: {width: 0}, layer: "below"}];
+  L1.annotations = [{x: D.test_start, y: 0.02, xref: "x", yref: "paper", text: "out-of-sample →", showarrow: false, xanchor: "left", yanchor: "bottom", font: {size: 12, color: css("--text-secondary")}, xshift: 6}];
+  Plotly.react("chart-beta", M.map(m => line(b.dates, b[m], m)), L1, CFG);
+
+  // 2. equity + drawdown
+  const e = DATA.equity;
+  const L2 = withSpikes(baseLayout({margin: {l: 56, r: 96, t: 36, b: 40}}));
+  L2.yaxis.title = {text: "Growth of $1", font: {color: css("--text-secondary"), size: 12}};
+  L2.annotations = endLabels(e.dates, e, v => "$" + v.toFixed(2));
+  L2.xaxis.range = [e.dates[0], e.dates[e.dates.length - 1]];
+  Plotly.react("chart-equity", M.map(m => line(e.dates, e[m], m, {hovertemplate: "$%{y:.3f}"})), L2, CFG);
+
+  // drawdown as small multiples on a shared scale (three overlapping spiky lines are unreadable)
+  const d = DATA.drawdown;
+  const ddMin = Math.min(...M.flatMap(m => d[m]).filter(v => v != null));
+  M.forEach((m, i) => {
+    const L = withSpikes(baseLayout({showlegend: false, margin: {l: 44, r: 8, t: 30, b: 30},
+      title: {text: `${label(m)} · max ${pct(MET[m].MaxDD)}`, font: {size: 13, color: css("--text-primary")}, x: 0, xanchor: "left", y: 0.97}}));
+    L.yaxis.tickformat = ".0%"; L.yaxis.range = [ddMin * 1.08, 0.004];
+    L.xaxis.nticks = 4;
+    Plotly.react(`chart-dd-${i}`, [line(d.dates, d[m], m, {fill: "tozeroy", fillcolor: col(m) + "33", line: {color: col(m), width: 1.5}, hovertemplate: "%{y:.1%}"})], L, CFG);
+  });
+
+  // 3. z-score
+  const z = DATA.z, zx = [z.dates[0], z.dates[z.dates.length - 1]];
+  const ref = (v, dash) => ({type: "line", xref: "x", yref: "y", x0: zx[0], x1: zx[1], y0: v, y1: v, line: {color: css("--text-secondary"), width: 1, dash}});
+  const L4 = withSpikes(baseLayout({showlegend: false}));
+  L4.yaxis.title = {text: "z-score", font: {color: css("--text-secondary"), size: 12}};
+  L4.shapes = [ref(C.entry, "dash"), ref(-C.entry, "dash"), ref(C.exit, "dot"), ref(-C.exit, "dot")];
+  L4.annotations = [{x: zx[1], y: C.entry, text: "enter short", showarrow: false, xanchor: "right", yanchor: "bottom", font: {size: 11, color: css("--text-secondary")}},
+                    {x: zx[1], y: -C.entry, text: "enter long", showarrow: false, xanchor: "right", yanchor: "top", font: {size: 11, color: css("--text-secondary")}}];
+  Plotly.react("chart-z", [line(z.dates, z.Kalman, "Kalman", {line: {color: col("Kalman"), width: 1.5}, hovertemplate: "z = %{y:.2f}"})], L4, CFG);
+
+  // 4. robustness grouped bars
+  const rob = DATA.robustness, pairs = rob.map(r => r.pair);
+  const L5 = baseLayout({barmode: "group", bargap: 0.28, bargroupgap: 0.12, barcornerradius: 4, hovermode: "closest"});
+  L5.yaxis.title = {text: "Out-of-sample Sharpe (net)", font: {color: css("--text-secondary"), size: 12}};
+  L5.yaxis.zerolinecolor = css("--text-secondary");
+  Plotly.react("chart-rob", M.map(m => ({type: "bar", name: m, x: pairs, y: rob.map(r => r[`Sharpe|${m}`]),
+    marker: {color: col(m), line: {color: css("--surface-1"), width: 2}},
+    hovertemplate: `%{x}<br>${m}: %{y:.2f}<extra></extra>`})), L5, CFG);
+
+  // 5. costs
+  const c = DATA.costs;
+  const L6 = withSpikes(baseLayout({margin: {l: 48, r: 16, t: 40, b: 44}}));
+  L6.xaxis.title = {text: "One-way cost (bp)", font: {color: css("--text-secondary"), size: 12}};
+  L6.xaxis.tickvals = c.bps; L6.yaxis.title = {text: "Sharpe", font: {color: css("--text-secondary"), size: 12}};
+  L6.yaxis.zerolinecolor = css("--text-secondary");
+  Plotly.react("chart-cost", M.map(m => line(c.bps, c[m], m, {mode: "lines+markers", marker: {size: 8, color: col(m), line: {color: css("--surface-1"), width: 2}}, hovertemplate: "%{y:.2f}"})), L6, CFG);
+
+  // 6. synthetic
+  const s = DATA.synthetic;
+  const L7 = withSpikes(baseLayout({margin: {l: 48, r: 16, t: 40, b: 40}}));
+  L7.yaxis.title = {text: "β", font: {color: css("--text-secondary"), size: 12}};
+  L7.xaxis.showticklabels = false;
+  const tv = s.Truth.filter(v => v != null);
+  L7.yaxis.range = [Math.min(...tv) - 0.7, Math.max(...tv) + 1.2];  // rolling OLS swings far outside; clipped
+  L7.shapes = [{type: "rect", xref: "x", yref: "paper", x0: s.dates[0], x1: s.train_end, y0: 0, y1: 1, fillcolor: css("--surface-2"), line: {width: 0}, layer: "below"}];
+  const synTr = M.map(m => line(s.dates, s[m], m, {name: m, line: {color: col(m), width: m === "Kalman" ? 2 : 1.5}}));
+  synTr.push({x: s.dates, y: s.Truth, name: "True β", type: "scatter", mode: "lines", line: {color: css("--truth"), width: 2, dash: "dash"}, hovertemplate: "%{y:.3f}"});
+  Plotly.react("chart-syn", synTr, L7, CFG);
+}
+
+function render() {
+  fillText(); metricsTable("tbl-metrics", MET); metricsTable("tbl-train", DATA.train_metrics); robTable(); drawAll();
+  document.getElementById("theme-btn").onclick = () => {
+    const dark = css("color-scheme") === "dark";
+    document.documentElement.setAttribute("data-theme", dark ? "light" : "dark");
+    drawAll();
+  };
+  if (window.renderMathInElement) renderMathInElement(document.body, {delimiters: [
+    {left: "$$", right: "$$", display: true}, {left: "\\(", right: "\\)", display: false}]});
+}
+window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", drawAll);
+window.addEventListener("load", render);
+</script>
+</body>
+</html>
