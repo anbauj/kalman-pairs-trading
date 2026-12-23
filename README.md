@@ -5,6 +5,11 @@
 **Live report:** https://anbauj.github.io/kalman-pairs-trading/ ·
 **Full write-up (PDF, 21 pages):** [report/Kalman_Pairs_Trading_Report.pdf](report/Kalman_Pairs_Trading_Report.pdf)
 
+<!-- hero -->
+<img src="docs/hero.png" alt="Out-of-sample equity: static OLS vs rolling OLS vs Kalman hedge ratios, same entry/exit rules" width="760">
+
+*Out-of-sample equity: static OLS vs rolling OLS vs Kalman hedge ratios, same entry/exit rules.*
+
 A controlled, out-of-sample study of one question: **does replacing the fixed (OLS) hedge ratio in a
 pairs trade with a Kalman-filtered, time-varying hedge ratio actually help — after costs, on data the
 model has never seen, and on more than one pair?**
