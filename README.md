@@ -1,5 +1,7 @@
 # Kalman-Filter Hedge Ratios for Pairs Trading
 
+> **Independent personal project.** Built on my own initiative as a student. It was not commissioned by, done for, affiliated with or endorsed by any company or organisation named here. Company data is from public sources or is synthetic.
+
 ![tests](https://github.com/anbauj/kalman-pairs-trading/actions/workflows/tests.yml/badge.svg)
 
 **Live report:** https://anbauj.github.io/kalman-pairs-trading/ ·
